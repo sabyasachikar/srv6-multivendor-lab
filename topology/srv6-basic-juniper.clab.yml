@@ -1,0 +1,64 @@
+# =============================================================================
+# SRv6-Basic (Juniper)  -  Juniper vMX only (4 x vMX)   [Lab 1j]
+# =============================================================================
+# Same diamond as the Nokia/Cisco labs (R1/R3 PE, R2/R4 P), same addressing.
+#   Primary R1->R3 via R2 (metric 20); TI-LFA backup via R4 (metric 110).
+#
+# vMX interface mapping (vrnetlab): eth1=ge-0/0/0, eth2=ge-0/0/1, eth3=ge-0/0/2
+#   R1/R3: ge-0/0/0=to-R2 or to-R2side, ge-0/0/1=to-R4, ge-0/0/2=to-CE
+#   R2/R4: ge-0/0/0=to-R1side, ge-0/0/1=to-R3side
+#
+# NOTE: vMX is heavy (~5 GB RAM per node). Four nodes need ~20 GB RAM free.
+# =============================================================================
+name: srv6-basic-juniper
+
+mgmt:
+  network: srv6j-mgmt
+  ipv4-subnet: 172.20.23.0/24
+
+topology:
+  kinds:
+    juniper_vmx:
+      image: registry.nlkc.dev/pub/juniper_vmx:22.4R1.10
+    linux:
+      image: ghcr.io/srl-labs/network-multitool:latest
+
+  nodes:
+    r1:
+      kind: juniper_vmx
+      mgmt-ipv4: 172.20.23.11
+      startup-config: ../configs/juniper-vmx/final/r1.cfg
+    r2:
+      kind: juniper_vmx
+      mgmt-ipv4: 172.20.23.12
+      startup-config: ../configs/juniper-vmx/final/r2.cfg
+    r3:
+      kind: juniper_vmx
+      mgmt-ipv4: 172.20.23.13
+      startup-config: ../configs/juniper-vmx/final/r3.cfg
+    r4:
+      kind: juniper_vmx
+      mgmt-ipv4: 172.20.23.14
+      startup-config: ../configs/juniper-vmx/final/r4.cfg
+
+    ce1:
+      kind: linux
+      mgmt-ipv4: 172.20.23.101
+      exec:
+        - ip addr add 10.1.1.1/24 dev eth1
+        - ip route add 10.0.0.0/8 via 10.1.1.254
+    ce2:
+      kind: linux
+      mgmt-ipv4: 172.20.23.102
+      exec:
+        - ip addr add 10.2.2.2/24 dev eth1
+        - ip route add 10.0.0.0/8 via 10.2.2.254
+        - bash -c "iperf3 -s -D --logfile /tmp/iperf3-server.log"
+
+  links:
+    - endpoints: ["r1:eth1", "r2:eth1"]   # 2001:db8:0:12::/64  R1 ge-0/0/0 <-> R2 ge-0/0/0
+    - endpoints: ["r2:eth2", "r3:eth1"]   # 2001:db8:0:23::/64  R2 ge-0/0/1 <-> R3 ge-0/0/0
+    - endpoints: ["r1:eth2", "r4:eth1"]   # 2001:db8:0:14::/64  R1 ge-0/0/1 <-> R4 ge-0/0/0
+    - endpoints: ["r4:eth2", "r3:eth2"]   # 2001:db8:0:34::/64  R4 ge-0/0/1 <-> R3 ge-0/0/1
+    - endpoints: ["ce1:eth1", "r1:eth3"]  # R1 ge-0/0/2 to-CE1
+    - endpoints: ["ce2:eth1", "r3:eth3"]  # R3 ge-0/0/2 to-CE2

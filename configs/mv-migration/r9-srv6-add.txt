@@ -1,0 +1,41 @@
+interface Loopback0
+ ipv6 address 2001::9/128
+!
+interface GigabitEthernet0/0/0/0
+ ipv6 address 2001:db8:0:79::9/64
+!
+interface GigabitEthernet0/0/0/1
+ ipv6 address 2001:db8:0:89::9/64
+!
+segment-routing
+ srv6
+  encapsulation
+   source-address 2001::9
+  !
+  locators
+   locator LOC9
+    prefix 2001:db8:e000:9::/64
+!
+router isis CORE
+ address-family ipv6 unicast
+  metric-style wide
+  single-topology
+  segment-routing srv6
+   locator LOC9
+  !
+ !
+ interface Loopback0
+  address-family ipv6 unicast
+  !
+ !
+ interface GigabitEthernet0/0/0/0
+  address-family ipv6 unicast
+   metric 10
+  !
+ !
+ interface GigabitEthernet0/0/0/1
+  address-family ipv6 unicast
+   metric 10
+  !
+ !
+!

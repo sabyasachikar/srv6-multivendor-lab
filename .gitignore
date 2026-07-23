@@ -1,0 +1,31 @@
+# ============================================================================
+#  NEVER commit licensed material or vendor images
+# ============================================================================
+# Nokia / Cisco / Juniper licenses
+license.txt
+*license*.txt
+*.lic
+*.key
+
+# Vendor image artifacts (licensed - must be obtained from the vendor)
+*.tar
+*.tar.gz
+*.tgz
+*.qcow2
+*.vmdk
+*.iso
+
+# Containerlab runtime output
+clab-*/
+.clab.*.bak
+*.clab.yml.bak
+authorized_keys
+ansible-inventory.yml
+topology-data.json
+
+# Scratch / logs
+_txt/
+*.log
+*.pcap
+.DS_Store
+topology/clab-*/

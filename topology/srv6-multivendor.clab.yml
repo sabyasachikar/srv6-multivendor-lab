@@ -1,0 +1,102 @@
+# =============================================================================
+# Multivendor SRv6 Lab  -  Containerlab topology
+# =============================================================================
+# Host: kvm184-27 (Rocky 8.9, air-gapped, podman runtime)
+# Images are the ones present on kvm184-73 and transferred via podman load.
+#
+# Three-vendor SRv6 core in a triangle (each node is both P and PE) so every
+# service is validated cross-vendor. The triangle gives every link a loop-free
+# backup path - that is what makes TI-LFA demonstrable.
+#
+#   r1-xr  (Cisco XRd)    - native container, no KVM
+#   r2-vmx (Juniper vMX)  - QEMU VM in container, NEEDS /dev/kvm, ~8GB RAM
+#   r3-sros(Nokia SR-SIM) - native container, REQUIRES a license file
+# =============================================================================
+name: srv6-multivendor
+
+mgmt:
+  network: srv6-mgmt
+  ipv4-subnet: 172.20.20.0/24
+
+topology:
+  defaults:
+    runtime: podman            # no Docker on this host
+
+  kinds:
+    cisco_xrd:
+      image: registry.srlinux.dev/pub/xrd-control-plane:25.2.1
+    juniper_vmx:
+      image: registry.nlkc.dev/pub/juniper_vmx:22.4R1.10
+    nokia_srsim:
+      image: registry.nlkc.dev/pub/nokia_srsim:25.7.R2
+      license: /root/SRv6/license.txt            # SR-SIM license (required to boot)
+      type: SR-1                                 # integrated (single container)
+    linux:
+      image: ghcr.io/srl-labs/network-multitool:latest
+
+  nodes:
+    # ----- SRv6 core / PE routers (one per vendor) -----------------------
+    r1-xr:
+      kind: cisco_xrd
+      mgmt-ipv4: 172.20.20.11
+      startup-config: ../configs/cisco-iosxr/r1-xr.cfg
+      labels: { vendor: cisco, role: pe }
+
+    r2-vmx:
+      kind: juniper_vmx
+      mgmt-ipv4: 172.20.20.12
+      startup-config: ../configs/juniper-junos/r2-vmx.cfg   # flat "set" format!
+      labels: { vendor: juniper, role: pe }
+
+    r3-sros:
+      kind: nokia_srsim
+      mgmt-ipv4: 172.20.20.13
+      startup-config: ../configs/nokia-sros/r3-sros.partial.cfg
+      labels: { vendor: nokia, role: pe }
+
+    # ----- Customer edge + traffic generators (Linux) --------------------
+    # network-multitool ships iperf3 + tcpdump, so the CEs double as tgens.
+    # "-s" nodes auto-start an iperf3 server; clients drive traffic at them.
+    ce1:                 # L3VPN CUST-A behind r1-xr   - iperf3 CLIENT
+      kind: linux
+      mgmt-ipv4: 172.20.20.101
+      exec:
+        - ip addr add 10.1.1.1/24 dev eth1
+        - ip route add 10.0.0.0/8 via 10.1.1.254
+
+    ce2:                 # L3VPN CUST-A behind r2-vmx  - iperf3 SERVER
+      kind: linux
+      mgmt-ipv4: 172.20.20.102
+      exec:
+        - ip addr add 10.2.2.2/24 dev eth1
+        - ip route add 10.0.0.0/8 via 10.2.2.254
+        - bash -c "iperf3 -s -D --logfile /tmp/iperf3-server.log"
+
+    ce3-evpn-a:          # EVPN ELAN BLUE behind r1-xr - iperf3 CLIENT
+      kind: linux
+      mgmt-ipv4: 172.20.20.103
+      exec:
+        - ip addr add 192.168.100.10/24 dev eth1
+
+    ce4-evpn-b:          # EVPN ELAN BLUE behind r3-sros - iperf3 SERVER
+      kind: linux
+      mgmt-ipv4: 172.20.20.104
+      exec:
+        - ip addr add 192.168.100.20/24 dev eth1
+        - bash -c "iperf3 -s -D --logfile /tmp/iperf3-server.log"
+
+  # Interface naming is per-kind (containerlab accepts native NOS names):
+  #   XRd    : Gi0-0-0-N   -> Gi0/0/0/N
+  #   vMX    : ge-0/0/N    (data ports start at 0)
+  #   SR-SIM : 1/1/cN/1    (card 1, mda 1, connector N, port 1)
+  links:
+    # ---- SRv6 core triangle ----
+    - endpoints: ["r1-xr:Gi0-0-0-0",  "r2-vmx:ge-0/0/0"]    # 2001:db8:0:12::/64
+    - endpoints: ["r2-vmx:ge-0/0/1",  "r3-sros:1/1/c1/1"]   # 2001:db8:0:23::/64
+    - endpoints: ["r3-sros:1/1/c2/1", "r1-xr:Gi0-0-0-1"]    # 2001:db8:0:13::/64
+
+    # ---- CE attachments (Steps 3 & 4) ----
+    - endpoints: ["ce1:eth1",        "r1-xr:Gi0-0-0-2"]     # L3VPN
+    - endpoints: ["ce2:eth1",        "r2-vmx:ge-0/0/2"]     # L3VPN
+    - endpoints: ["ce3-evpn-a:eth1", "r1-xr:Gi0-0-0-3"]     # EVPN
+    - endpoints: ["ce4-evpn-b:eth1", "r3-sros:1/1/c3/1"]    # EVPN

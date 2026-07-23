@@ -1,0 +1,58 @@
+# =============================================================================
+# SRv6-Basic (Cisco)  -  Cisco IOS-XR only (4 x XRd)   [Lab 1c]
+# =============================================================================
+# Same diamond as the Nokia lab (R1/R3 PE, R2/R4 P), same addressing + services.
+#   Primary R1->R3 via R2 (cost 20); TI-LFA backup via R4 (cost 110).
+# =============================================================================
+name: srv6-basic-cisco
+
+mgmt:
+  network: srv6c-mgmt
+  ipv4-subnet: 172.20.22.0/24
+
+topology:
+  kinds:
+    cisco_xrd:
+      image: xrd-control-plane:25.2.1
+    linux:
+      image: ghcr.io/srl-labs/network-multitool:latest
+
+  nodes:
+    r1:
+      kind: cisco_xrd
+      mgmt-ipv4: 172.20.22.11
+      startup-config: ../configs/cisco-iosxr/final/r1.cfg
+    r2:
+      kind: cisco_xrd
+      mgmt-ipv4: 172.20.22.12
+      startup-config: ../configs/cisco-iosxr/final/r2.cfg
+    r3:
+      kind: cisco_xrd
+      mgmt-ipv4: 172.20.22.13
+      startup-config: ../configs/cisco-iosxr/final/r3.cfg
+    r4:
+      kind: cisco_xrd
+      mgmt-ipv4: 172.20.22.14
+      startup-config: ../configs/cisco-iosxr/final/r4.cfg
+
+    ce1:
+      kind: linux
+      mgmt-ipv4: 172.20.22.101
+      exec:
+        - ip addr add 10.1.1.1/24 dev eth1
+        - ip route add 10.0.0.0/8 via 10.1.1.254
+    ce2:
+      kind: linux
+      mgmt-ipv4: 172.20.22.102
+      exec:
+        - ip addr add 10.2.2.2/24 dev eth1
+        - ip route add 10.0.0.0/8 via 10.2.2.254
+        - bash -c "iperf3 -s -D --logfile /tmp/iperf3-server.log"
+
+  links:
+    - endpoints: ["r1:Gi0-0-0-0", "r2:Gi0-0-0-0"]   # 2001:db8:0:12::/64
+    - endpoints: ["r2:Gi0-0-0-1", "r3:Gi0-0-0-0"]   # 2001:db8:0:23::/64
+    - endpoints: ["r1:Gi0-0-0-1", "r4:Gi0-0-0-0"]   # 2001:db8:0:14::/64
+    - endpoints: ["r4:Gi0-0-0-1", "r3:Gi0-0-0-1"]   # 2001:db8:0:34::/64
+    - endpoints: ["ce1:eth1",     "r1:Gi0-0-0-2"]
+    - endpoints: ["ce2:eth1",     "r3:Gi0-0-0-2"]

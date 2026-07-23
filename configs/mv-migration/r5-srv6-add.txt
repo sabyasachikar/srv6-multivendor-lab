@@ -1,0 +1,8 @@
+set interfaces ge-0/0/0 unit 0 family inet6 address 2001:db8:0:45::5/64
+set interfaces ge-0/0/1 unit 0 family inet6 address 2001:db8:0:57::5/64
+set interfaces ge-0/0/2 unit 0 family inet6 address 2001:db8:0:58::5/64
+set interfaces ge-0/0/3 unit 0 family inet6 address 2001:db8:0:56::5/64
+set interfaces lo0 unit 0 family inet6 address 2001::5/128
+set routing-options source-packet-routing srv6 locator LOC5 2001:db8:e000:5::/64
+set routing-options source-packet-routing srv6 source-address 2001::5
+set protocols isis source-packet-routing srv6 locator LOC5

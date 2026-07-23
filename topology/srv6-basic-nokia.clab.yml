@@ -1,0 +1,78 @@
+# =============================================================================
+# SRv6-Basic  -  Nokia SR OS only (4 x SR-SIM)   [Lab 1 of the project]
+# =============================================================================
+# Diamond core: two equal-cost paths R1->R2->R3 and R1->R4->R3.
+# That gives ECMP now, and a guaranteed backup path for TI-LFA later.
+#
+#            R2 (2001::2)
+#          /              \
+#   CE1 - R1 (2001::1)     R3 (2001::3) - CE2
+#          \              /
+#            R4 (2001::4)
+#
+# Ports (symmetric per link):
+#   R1: c1->R2   c2->R4   c5->CE1
+#   R2: c1->R1   c2->R3
+#   R3: c2->R2   c1->R4   c5->CE2
+#   R4: c2->R1   c1->R3
+#   (c3,c4 are reserved on every node as PXC ports for the SRv6 FPE)
+# =============================================================================
+name: srv6-basic-nokia
+
+mgmt:
+  network: srv6b-mgmt
+  ipv4-subnet: 172.20.21.0/24
+
+topology:
+  kinds:
+    nokia_srsim:
+      image: registry.nlkc.dev/pub/nokia_srsim:25.7.R2
+      license: /root/SRv6/license.txt          # SR-SIM license (required to boot)
+      type: SR-1                               # integrated, single container
+    linux:
+      image: ghcr.io/srl-labs/network-multitool:latest
+
+  nodes:
+    r1:
+      kind: nokia_srsim
+      mgmt-ipv4: 172.20.21.11
+      startup-config: ../configs/nokia-basic/final/r1.partial.cfg
+    r2:
+      kind: nokia_srsim
+      mgmt-ipv4: 172.20.21.12
+      startup-config: ../configs/nokia-basic/final/r2.partial.cfg
+    r3:
+      kind: nokia_srsim
+      mgmt-ipv4: 172.20.21.13
+      startup-config: ../configs/nokia-basic/final/r3.partial.cfg
+    r4:
+      kind: nokia_srsim
+      mgmt-ipv4: 172.20.21.14
+      startup-config: ../configs/nokia-basic/final/r4.partial.cfg
+
+    # CE / traffic generators (network-multitool ships iperf3 + tcpdump)
+    ce1:
+      kind: linux
+      mgmt-ipv4: 172.20.21.101
+      exec:
+        - ip addr add 10.1.1.1/24 dev eth1
+        - ip route add 10.0.0.0/8 via 10.1.1.254
+
+    ce2:
+      kind: linux
+      mgmt-ipv4: 172.20.21.102
+      exec:
+        - ip addr add 10.2.2.2/24 dev eth1
+        - ip route add 10.0.0.0/8 via 10.2.2.254
+        - bash -c "iperf3 -s -D --logfile /tmp/iperf3-server.log"
+
+  links:
+    # ---- core diamond ----
+    - endpoints: ["r1:1/1/c1/1", "r2:1/1/c1/1"]   # 2001:db8:0:12::/64
+    - endpoints: ["r2:1/1/c2/1", "r3:1/1/c2/1"]   # 2001:db8:0:23::/64
+    - endpoints: ["r1:1/1/c2/1", "r4:1/1/c2/1"]   # 2001:db8:0:14::/64
+    - endpoints: ["r4:1/1/c1/1", "r3:1/1/c1/1"]   # 2001:db8:0:34::/64
+
+    # ---- CE attachments ----
+    - endpoints: ["ce1:eth1", "r1:1/1/c5/1"]
+    - endpoints: ["ce2:eth1", "r3:1/1/c5/1"]

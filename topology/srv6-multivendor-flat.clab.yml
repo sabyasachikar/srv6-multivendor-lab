@@ -1,0 +1,98 @@
+# =============================================================================
+# SRv6 Multivendor - Flat topology (10 nodes, 3 PEs, 1 RR)   [Interop lab]
+# =============================================================================
+# Nokia SR OS : R1 R2 R3   Juniper vMX : R4 R5 R6   Cisco IOS-XR : R7 R8 R9
+# Route Reflector (Cisco IOS-XR) : R10
+# PEs (CE-facing): R1 (CE1), R6 (CE2), R9 (CE3)   VRF CUST-A across all three.
+#
+# Core links (15):
+#   R10-R2  R10-R7  R2-R7  R1-R2  R1-R3  R2-R4  R3-R4  R4-R5
+#   R5-R7   R5-R8   R3-R8  R7-R9  R8-R9  R4-R6  R5-R6
+# CE links (3): CE1-R1  CE2-R6  CE3-R9
+#
+# Interface map:
+#   Nokia SR-SIM: 1/1/cN/1  (c3,c4 reserved as PXC for SRv6 FPE)
+#   Juniper vMX : ethN  (eth1=ge-0/0/0, eth2=ge-0/0/1, ...)
+#   Cisco XRd   : Gi0-0-0-N
+#
+# NOTE: heavy lab. 3x SR-SIM + 3x vMX + 4x XRd. Tear down other labs and check
+#       free -g before deploying. vMX needs several minutes to boot.
+# =============================================================================
+name: srv6-mv-flat
+
+mgmt:
+  network: srv6mv-mgmt
+  ipv4-subnet: 172.20.30.0/24
+
+topology:
+  kinds:
+    nokia_srsim:
+      image: registry.nlkc.dev/pub/nokia_srsim:25.7.R2
+      license: /root/SRv6/license.txt
+      type: SR-1
+    juniper_vmx:
+      image: registry.nlkc.dev/pub/juniper_vmx:22.4R1.10
+    cisco_xrd:
+      image: xrd-control-plane:25.2.1
+    linux:
+      image: ghcr.io/srl-labs/network-multitool:latest
+
+  nodes:
+    # ---- Nokia SR OS ----
+    r1:  { kind: nokia_srsim, mgmt-ipv4: 172.20.30.11, startup-config: ../configs/mv-srmpls/r1.partial.cfg }
+    r2:  { kind: nokia_srsim, mgmt-ipv4: 172.20.30.12, startup-config: ../configs/mv-srmpls/r2.partial.cfg }
+    r3:  { kind: nokia_srsim, mgmt-ipv4: 172.20.30.13, startup-config: ../configs/mv-srmpls/r3.partial.cfg }
+    # ---- Juniper vMX ----
+    r4:  { kind: juniper_vmx, mgmt-ipv4: 172.20.30.14, startup-config: ../configs/mv-srmpls/r4.cfg }
+    r5:  { kind: juniper_vmx, mgmt-ipv4: 172.20.30.15, startup-config: ../configs/mv-srmpls/r5.cfg }
+    r6:  { kind: juniper_vmx, mgmt-ipv4: 172.20.30.16, startup-config: ../configs/mv-srmpls/r6.cfg }
+    # ---- Cisco IOS-XR ----
+    r7:  { kind: cisco_xrd,   mgmt-ipv4: 172.20.30.17, startup-config: ../configs/mv-srmpls/r7.cfg }
+    r8:  { kind: cisco_xrd,   mgmt-ipv4: 172.20.30.18, startup-config: ../configs/mv-srmpls/r8.cfg }
+    r9:  { kind: cisco_xrd,   mgmt-ipv4: 172.20.30.19, startup-config: ../configs/mv-srmpls/r9.cfg }
+    # ---- Route Reflector (Cisco IOS-XR) ----
+    r10: { kind: cisco_xrd,   mgmt-ipv4: 172.20.30.20, startup-config: ../configs/mv-srmpls/r10.cfg }
+
+    # ---- CEs / traffic generators ----
+    ce1:
+      kind: linux
+      mgmt-ipv4: 172.20.30.101
+      exec:
+        - ip addr add 10.1.1.1/24 dev eth1
+        - ip route add 10.0.0.0/8 via 10.1.1.254
+    ce2:
+      kind: linux
+      mgmt-ipv4: 172.20.30.102
+      exec:
+        - ip addr add 10.2.2.2/24 dev eth1
+        - ip route add 10.0.0.0/8 via 10.2.2.254
+        - bash -c "iperf3 -s -D --logfile /tmp/iperf3.log"
+    ce3:
+      kind: linux
+      mgmt-ipv4: 172.20.30.103
+      exec:
+        - ip addr add 10.3.3.3/24 dev eth1
+        - ip route add 10.0.0.0/8 via 10.3.3.254
+        - bash -c "iperf3 -s -D --logfile /tmp/iperf3.log"
+
+  links:
+    # ---- core ----
+    - endpoints: ["r2:1/1/c6/1", "r10:Gi0-0-0-0"]   # R10-R2   2001:db8:0:2a::/64
+    - endpoints: ["r7:Gi0-0-0-3", "r10:Gi0-0-0-1"]  # R10-R7   2001:db8:0:7a::/64
+    - endpoints: ["r2:1/1/c5/1", "r7:Gi0-0-0-0"]    # R2-R7    2001:db8:0:27::/64
+    - endpoints: ["r1:1/1/c1/1", "r2:1/1/c1/1"]     # R1-R2    2001:db8:0:12::/64
+    - endpoints: ["r1:1/1/c2/1", "r3:1/1/c1/1"]     # R1-R3    2001:db8:0:13::/64
+    - endpoints: ["r2:1/1/c2/1", "r4:eth1"]         # R2-R4    2001:db8:0:24::/64
+    - endpoints: ["r3:1/1/c2/1", "r4:eth2"]         # R3-R4    2001:db8:0:34::/64
+    - endpoints: ["r4:eth3", "r5:eth1"]             # R4-R5    2001:db8:0:45::/64
+    - endpoints: ["r5:eth2", "r7:Gi0-0-0-1"]        # R5-R7    2001:db8:0:57::/64
+    - endpoints: ["r5:eth3", "r8:Gi0-0-0-1"]        # R5-R8    2001:db8:0:58::/64
+    - endpoints: ["r3:1/1/c5/1", "r8:Gi0-0-0-0"]    # R3-R8    2001:db8:0:38::/64
+    - endpoints: ["r7:Gi0-0-0-2", "r9:Gi0-0-0-0"]   # R7-R9    2001:db8:0:79::/64
+    - endpoints: ["r8:Gi0-0-0-2", "r9:Gi0-0-0-1"]   # R8-R9    2001:db8:0:89::/64
+    - endpoints: ["r4:eth4", "r6:eth1"]             # R4-R6    2001:db8:0:46::/64
+    - endpoints: ["r5:eth4", "r6:eth2"]             # R5-R6    2001:db8:0:56::/64
+    # ---- CE attachments ----
+    - endpoints: ["ce1:eth1", "r1:1/1/c5/1"]        # CE1-R1
+    - endpoints: ["ce2:eth1", "r6:eth3"]            # CE2-R6
+    - endpoints: ["ce3:eth1", "r9:Gi0-0-0-2"]       # CE3-R9
