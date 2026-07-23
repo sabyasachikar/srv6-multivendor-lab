@@ -29,3 +29,8 @@ _txt/
 *.pcap
 .DS_Store
 topology/clab-*/
+
+# not published
+blog/
+docs/
+scripts/
